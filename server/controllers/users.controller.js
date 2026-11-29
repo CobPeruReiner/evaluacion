@@ -1,4 +1,5 @@
 const { User } = require("../models/user.model");
+const { verificarHorario, respuestaFueraDeHorario } = require("../middlewares/accessSchedule.middleware");
 const { db } = require("../utils/database.util");
 const bcrypt = require("bcryptjs");
 const { QueryTypes } = require("sequelize");
@@ -70,6 +71,10 @@ const login = async (req, res, next) => {
     console.log("Login fallido: ", usuario);
     return next(new AppError("Invalid password", 400));
   }
+
+  // Horario de la plataforma, con las excepciones del usuario (se revisa ya identificado).
+  const horario = await verificarHorario(user.IDPERSONAL);
+  if (!horario.permitido) return respuestaFueraDeHorario(res, horario.mensaje);
 
   const token = await jwt.sign(
     { id: user.IDPERSONAL },

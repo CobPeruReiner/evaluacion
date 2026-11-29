@@ -12,13 +12,14 @@ const {
 } = require("../controllers/users.controller.js");
 
 const { protectSession } = require("../middlewares/auth.middleware");
+const { enforceAccessSchedule } = require("../middlewares/accessSchedule.middleware");
 
 const usersRouter = express.Router();
 
 usersRouter.post("/login", login);
 
 // Login es el único endpoint de usuarios sin token. Los demás requieren sesión válida.
-usersRouter.use(protectSession);
+usersRouter.use(protectSession, enforceAccessSchedule);
 usersRouter.get("/", getAllUsers);
 usersRouter.post("/", createUser);
 usersRouter.get("/supervisores", getSupervisores);

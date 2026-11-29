@@ -29,7 +29,7 @@ const rutaAudios = esProduccion
 // app.use("/audios", express.static(path.join(__dirname, "./audios")));
 // app.use("/audios", express.static("/app/server/audios"));
 
-app.use("/audios", enforceAccessSchedule, protectSession, express.static(rutaAudios));
+app.use("/audios", protectSession, enforceAccessSchedule, express.static(rutaAudios));
 
 app.use(express.static(path.join(__dirname, "public")));
 
@@ -42,10 +42,10 @@ process.on("uncaughtException", function (err) {
   console.log(err);
 });
 
-// Toda consulta o modificación de las vistas vigentes pasa primero por horario Lima.
-app.use("/api/v1", enforceAccessSchedule);
+// Horario de acceso (RESTRICCION/EXCEPCION_HORARIO_PLATAFORMA): se revisa después de identificar
+// al usuario para respetar sus excepciones. El login lo valida tras comprobar la contraseña.
 app.use("/api/v1/users", usersRouter);
-app.use("/api/v1", protectSession);
+app.use("/api/v1", protectSession, enforceAccessSchedule);
 app.use("/api/v1/fichas", fichasRouter);
 app.use("/api/v1/base", baseRouter);
 app.use("/api/v1/carteras", carterasRouter);
