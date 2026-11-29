@@ -41,6 +41,11 @@ const partesLocales = (date, zona) => {
 };
 
 const dentro = (min, [ini, fin]) => ini != null && fin != null && min >= ini && min < fin;
+// Franja de una excepción (igual que la Intranet): fin incluido y admite cruzar la medianoche.
+const dentroFranja = (min, ini, fin) => {
+  if (ini == null || fin == null) return false;
+  return ini <= fin ? min >= ini && min <= fin : min >= ini || min <= fin;
+};
 
 const mensajeHorario = (h) => {
   let texto = `El sistema está disponible de lunes a viernes de ${aHora(h.lunVie[0])} a ${aHora(h.lunVie[1])}`;
@@ -54,30 +59,46 @@ const fechaTexto = (valor) => {
   return String(valor).slice(0, 10);
 };
 
-// Excepción vigente para la fecha y hora dadas. SIN_RESTRICCION: todo el día; con HORA_INICIO y
-// HORA_FIN: solo en esa franja. FECHA_FIN vacía = sin vencimiento.
-const excepcionVigente = (excepciones, idPersonal, { fecha, minutos }) =>
-  excepciones.find((e) => {
-    if (Number(e.IDPERSONAL) !== Number(idPersonal)) return false;
-    const desde = fechaTexto(e.FECHA_INICIO);
-    const hasta = fechaTexto(e.FECHA_FIN);
-    if (desde && fecha < desde) return false;
-    if (hasta && fecha > hasta) return false;
-    const ini = aMinutos(e.HORA_INICIO);
-    const fin = aMinutos(e.HORA_FIN);
-    if (String(e.TIPO_EXCEPCION).toUpperCase() === "SIN_RESTRICCION" && (ini == null || fin == null)) return true;
-    return dentro(minutos, [ini, fin]);
-  }) || null;
+// Mismas reglas que la Intranet (horarioIntranet.middleware.js), que administra estas tablas:
+// si un usuario tiene varias excepciones vigentes gana BLOQUEAR_ACCESO, luego
+// HORARIO_PERSONALIZADO y luego SIN_RESTRICCION. FECHA_FIN vacía = sin vencimiento.
+const PRIORIDAD = { BLOQUEAR_ACCESO: 3, HORARIO_PERSONALIZADO: 2, SIN_RESTRICCION: 1 };
+const tipo = (e) => String(e.TIPO_EXCEPCION || "").toUpperCase();
+
+const excepcionVigente = (excepciones, idPersonal, fecha) =>
+  excepciones
+    .filter((e) => {
+      if (Number(e.IDPERSONAL) !== Number(idPersonal)) return false;
+      const desde = fechaTexto(e.FECHA_INICIO);
+      const hasta = fechaTexto(e.FECHA_FIN);
+      return !(desde && fecha < desde) && !(hasta && fecha > hasta);
+    })
+    .sort((a, b) => (PRIORIDAD[tipo(b)] || 0) - (PRIORIDAD[tipo(a)] || 0)
+      || String(fechaTexto(b.FECHA_INICIO) || "").localeCompare(String(fechaTexto(a.FECHA_INICIO) || "")))[0] || null;
 
 /** Decisión pura (sin BD): { permitido, mensaje }. */
 function evaluarHorario(horario, excepciones, idPersonal, date = new Date()) {
   if (!horario.activa) return { permitido: true, mensaje: null };
   const local = partesLocales(date, horario.zona);
+
+  const excepcion = idPersonal ? excepcionVigente(excepciones, idPersonal, local.fecha) : null;
+  if (excepcion && tipo(excepcion) === "BLOQUEAR_ACCESO") {
+    return { permitido: false, mensaje: "Tu acceso no está disponible. Comunícate con tu responsable." };
+  }
+  if (excepcion && tipo(excepcion) === "SIN_RESTRICCION") return { permitido: true, mensaje: null };
+  if (excepcion && tipo(excepcion) === "HORARIO_PERSONALIZADO") {
+    // El horario personalizado reemplaza al general: fuera de su franja no entra.
+    const ini = aMinutos(excepcion.HORA_INICIO);
+    const fin = aMinutos(excepcion.HORA_FIN);
+    if (dentroFranja(local.minutos, ini, fin)) return { permitido: true, mensaje: null };
+    const franja = ini != null && fin != null ? ` Tu horario especial es de ${aHora(ini)} a ${aHora(fin)} (hora Lima).` : "";
+    return { permitido: false, mensaje: `Ahora no puedes ingresar.${franja}` };
+  }
+
   let permitido = false;
   if (DIAS_HABILES.includes(local.dia)) permitido = dentro(local.minutos, horario.lunVie);
   else if (local.dia === "Sat") permitido = dentro(local.minutos, horario.sabado);
   else if (local.dia === "Sun") permitido = horario.domingo;
-  if (!permitido && idPersonal && excepcionVigente(excepciones, idPersonal, local)) permitido = true;
   return { permitido, mensaje: permitido ? null : mensajeHorario(horario) };
 }
 

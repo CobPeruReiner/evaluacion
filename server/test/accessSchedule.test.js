@@ -12,7 +12,9 @@ const FILA = {
 };
 const EXCEPCIONES = [
   { IDPERSONAL: 1391, TIPO_EXCEPCION: "SIN_RESTRICCION", FECHA_INICIO: "2026-11-28", FECHA_FIN: null, HORA_INICIO: null, HORA_FIN: null },
-  { IDPERSONAL: 50, TIPO_EXCEPCION: "HORARIO", FECHA_INICIO: "2026-11-01", FECHA_FIN: "2026-11-30", HORA_INICIO: "20:00:00", HORA_FIN: "22:00:00" },
+  { IDPERSONAL: 50, TIPO_EXCEPCION: "HORARIO_PERSONALIZADO", FECHA_INICIO: "2026-11-01", FECHA_FIN: "2026-11-30", HORA_INICIO: "20:00:00", HORA_FIN: "22:00:00" },
+  { IDPERSONAL: 77, TIPO_EXCEPCION: "SIN_RESTRICCION", FECHA_INICIO: "2026-11-01", FECHA_FIN: null, HORA_INICIO: null, HORA_FIN: null },
+  { IDPERSONAL: 77, TIPO_EXCEPCION: "BLOQUEAR_ACCESO", FECHA_INICIO: "2026-11-01", FECHA_FIN: null, HORA_INICIO: null, HORA_FIN: null },
 ];
 
 // Simula la BD: la primera consulta devuelve la restricción y la segunda las excepciones.
@@ -54,11 +56,17 @@ test("la excepción SIN_RESTRICCION deja entrar a ese usuario a cualquier hora",
   });
 });
 
-test("una excepción con horas solo vale en su franja y fechas", () => {
+test("HORARIO_PERSONALIZADO reemplaza al horario general en su vigencia; BLOQUEAR_ACCESO gana", () => {
   const h = { activa: true, zona: "America/Lima", lunVie: [420, 1200], sabado: [450, 780], domingo: false };
-  assert.equal(evaluarHorario(h, EXCEPCIONES, 50, MAR_2100).permitido, false); // 1 de diciembre: vencida
+  assert.equal(evaluarHorario(h, EXCEPCIONES, 50, MAR_2100).permitido, false); // 1 de diciembre: vencida, horario general
   assert.equal(evaluarHorario(h, EXCEPCIONES, 50, new Date("2026-11-27T02:00:00Z")).permitido, true); // jueves 26 21:00
   assert.equal(evaluarHorario(h, EXCEPCIONES, 50, new Date("2026-11-27T03:30:00Z")).permitido, false); // 22:30
+  const fuera = evaluarHorario(h, EXCEPCIONES, 50, new Date("2026-11-27T15:00:00Z")); // viernes 10:00: fuera de su franja
+  assert.equal(fuera.permitido, false);
+  assert.equal(fuera.mensaje, "Ahora no puedes ingresar. Tu horario especial es de 20:00 a 22:00 (hora Lima).");
+  const bloqueado = evaluarHorario(h, EXCEPCIONES, 77, new Date("2026-11-27T15:00:00Z")); // en horario, pero bloqueado
+  assert.equal(bloqueado.permitido, false);
+  assert.equal(bloqueado.mensaje, "Tu acceso no está disponible. Comunícate con tu responsable.");
   // Antes de FECHA_INICIO no aplica.
   assert.equal(evaluarHorario(h, EXCEPCIONES, 1391, new Date("2026-11-27T19:00:00Z")).permitido, true); // viernes 14:00, en horario
   assert.equal(evaluarHorario(h, EXCEPCIONES, 1391, new Date("2026-11-22T15:00:00Z")).permitido, false); // domingo 22, antes del inicio
